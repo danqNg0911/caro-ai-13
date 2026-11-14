@@ -4,6 +4,7 @@ from time import perf_counter
 import pygame
 
 from agents.base import AGENT_TYPES, GAME_MODES
+from agents.minimax import MiniMaxAgent
 from agents.random_agent import RandomAgent
 from game.controller import GameController
 from game.rules import get_winning_cells, is_terminal
@@ -47,7 +48,11 @@ class PygameUI:
         self.mode = 0
         self.player1_mark = 1
         self.ai_choices = {1: "Random", 2: "Random"}
-        self.random_agent = RandomAgent()
+        # self.random_agent = RandomAgent()
+        self.ai_agents = {
+            "Random": RandomAgent(),
+            "MiniMax + Alpha-Beta": MiniMaxAgent(),
+        }
         self.last_ai_ms: float | None = None
         self.next_ai_tick = 0
         self.show_history = False
@@ -57,7 +62,8 @@ class PygameUI:
         return self.mode == 2 or (self.mode == 1 and player == 2)
 
     def can_start(self) -> bool:
-        return all(self.ai_choices[p] == "Random" for p in (1, 2) if self.is_ai(p))
+        # return all(self.ai_choices[p] == "Random" for p in (1, 2) if self.is_ai(p))
+        return all(self.ai_choices[p] in self.ai_agents for p in (1, 2) if self.is_ai(p))
 
     def current_player_id(self) -> int:
         return self.controller.state.current_player
@@ -138,7 +144,8 @@ class PygameUI:
                     self.player1_mark = 1 if i == 0 else -1
             for p, rect in enumerate(AI_BUTTONS, start=1):
                 if self.is_ai(p) and rect.collidepoint(pos):
-                    choices = AGENT_TYPES[1:]
+                    # choices = AGENT_TYPES[1:]
+                    choices = tuple(name for name in AGENT_TYPES[1:] if name in self.ai_agents)
                     index = choices.index(self.ai_choices[p])
                     self.ai_choices[p] = choices[(index + 1) % len(choices)]
             return
@@ -157,7 +164,9 @@ class PygameUI:
                 or pygame.time.get_ticks() < self.next_ai_tick):
             return
         start = perf_counter()
-        move = self.random_agent.choose_move(state)
+        # move = self.random_agent.choose_move(state)
+        agent = self.ai_agents[self.ai_choices[self.current_player_id()]]
+        move = agent.choose_move(state)
         self.last_ai_ms = (perf_counter() - start) * 1000
         self.controller.play_move(move)
         self.next_ai_tick = pygame.time.get_ticks() + 300
