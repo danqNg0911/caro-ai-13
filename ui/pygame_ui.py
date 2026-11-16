@@ -25,10 +25,10 @@ AI_BUTTONS = [pygame.Rect(660, 375 + i * 52, 354, 34) for i in range(2)]
 START_GAME = pygame.Rect(660, 559, 354, 46)
 NEW_GAME = pygame.Rect(660, 615, 354, 42)
 HISTORY_BUTTON = pygame.Rect(934, 531, 80, 25)
-HISTORY_POPUP = pygame.Rect(300, 100, 500, 520)
-HISTORY_CLOSE = pygame.Rect(714, 115, 66, 30)
-HISTORY_UP = pygame.Rect(650, 577, 60, 28)
-HISTORY_DOWN = pygame.Rect(720, 577, 60, 28)
+HISTORY_POPUP = pygame.Rect(115, 80, 870, 560)
+HISTORY_CLOSE = pygame.Rect(900, 95, 66, 30)
+HISTORY_UP = pygame.Rect(760, 590, 60, 28)
+HISTORY_DOWN = pygame.Rect(830, 590, 60, 28)
 HISTORY_ROWS = 14
 
 
@@ -88,6 +88,7 @@ class PygameUI:
         if self.phase != "SETUP" or not self.can_start():
             return
         self.controller.new_game(self.size, self.player1_mark)
+        self.controller.save_log()
         self.phase = "PLAYING"
         self.last_ai_ms = None
         self.next_ai_tick = pygame.time.get_ticks() + 300
@@ -118,7 +119,7 @@ class PygameUI:
         if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
             return
         pos = event.pos
-        if (self.phase == "PLAYING" and is_terminal(self.controller.state)
+        if (self.phase == "PLAYING" and self.controller.state.move_count
                 and HISTORY_BUTTON.collidepoint(pos)):
             self.show_history = True
             self.history_offset = 0
@@ -155,6 +156,7 @@ class PygameUI:
             col = ((x - BOARD_RECT.x + 1) * self.size - 1) // BOARD_RECT.width
             row = ((y - BOARD_RECT.y + 1) * self.size - 1) // BOARD_RECT.height
             if self.controller.human_move((row, col)):
+                self.controller.save_log()
                 self.next_ai_tick = pygame.time.get_ticks() + 300
 
     def update_ai(self) -> None:
@@ -164,11 +166,18 @@ class PygameUI:
                 or pygame.time.get_ticks() < self.next_ai_tick):
             return
         start = perf_counter()
-        # move = self.random_agent.choose_move(state)
-        agent = self.ai_agents[self.ai_choices[self.current_player_id()]]
-        move = agent.choose_move(state)
+        agent_name = self.ai_choices[self.current_player_id()]
+        agent = self.ai_agents[agent_name]
+        decision = agent.choose_move_with_stats(state)
         self.last_ai_ms = (perf_counter() - start) * 1000
-        self.controller.play_move(move)
+        if self.controller.play_move(
+            decision.move,
+            agent=agent_name,
+            depth=decision.depth,
+            time_ms=self.last_ai_ms,
+            nodes_traversed=decision.nodes_traversed,
+        ):
+            self.controller.save_log()
         self.next_ai_tick = pygame.time.get_ticks() + 300
 
     def draw_board(self) -> None:
@@ -252,7 +261,7 @@ class PygameUI:
         self.text(f"Moves: {count}/{self.size*self.size}", (660, 538), MUTED, self.small)
         timing = "-" if self.last_ai_ms is None else f"{self.last_ai_ms:.2f} ms"
         self.text(f"AI time: {timing}", (785, 538), MUTED, self.small)
-        if not setup and is_terminal(state):
+        if not setup and state.move_count:
             self.button(HISTORY_BUTTON, "History")
         self.button(START_GAME, "Start Game", setup and self.can_start(), setup and self.can_start())
         self.button(NEW_GAME, "New Game", True)
@@ -264,20 +273,35 @@ class PygameUI:
         overlay.fill((0, 0, 0, 130))
         self.screen.blit(overlay, (0, 0))
         pygame.draw.rect(self.screen, (255, 255, 255), HISTORY_POPUP, border_radius=14)
-        self.text("History", (320, 120), font=self.bold)
+        self.text("Move log", (135, 100), font=self.bold)
         self.button(HISTORY_CLOSE, "Close")
-        self.text("Move     Player / Mark           (row, col) - zero-based", (320, 163), MUTED, self.small)
-        # History contains states before moves; include current state for the final move.
-        states = self.controller.history[1:] + [self.controller.state]
-        for index, state in enumerate(states[self.history_offset:self.history_offset + HISTORY_ROWS]):
-            row, col = state.last_move
-            mark = state.board[row][col]
-            player = 1 if mark == self.player1_mark else 2
-            label = f"{state.move_count:>3}          Player {player} / {'X' if mark == 1 else 'O'}                 ({row}, {col})"
-            self.text(label, (320, 199 + index * 26), RED if mark == 1 else BLUE, self.small)
-        total = self.controller.state.move_count
-        self.text(f"{self.history_offset + 1}-{min(total, self.history_offset + HISTORY_ROWS)} / {total}  |  Scroll to view",
-                  (320, 585), MUTED, self.small)
+        columns = (
+            ("Move", 135), ("Player", 190), ("Chosen (row, col)", 290),
+            ("Agent", 430), ("Depth", 625), ("Time ms", 690), ("Nodes", 800),
+        )
+        for label, x in columns:
+            self.text(label, (x, 145), MUTED, self.small)
+        entries = self.controller.move_log[
+            self.history_offset:self.history_offset + HISTORY_ROWS
+        ]
+        for index, entry in enumerate(entries):
+            y = 178 + index * 26
+            values = (
+                (str(entry.move_number), 135),
+                (f"P{entry.player} / {entry.mark}", 190),
+                (f"({entry.move[0]}, {entry.move[1]})", 290),
+                (entry.agent, 430),
+                ("N/A" if entry.depth is None else str(entry.depth), 625),
+                ("N/A" if entry.time_ms is None else f"{entry.time_ms:.2f}", 690),
+                ("N/A" if entry.nodes_traversed is None else str(entry.nodes_traversed), 800),
+            )
+            color = RED if entry.mark == "X" else BLUE
+            for value, x in values:
+                self.text(value, (x, y), color, self.small)
+        total = len(self.controller.move_log)
+        first = self.history_offset + 1 if total else 0
+        self.text(f"{first}-{min(total, self.history_offset + HISTORY_ROWS)} / {total}  |  Scroll to view",
+                  (135, 595), MUTED, self.small)
         self.button(HISTORY_UP, "Up", self.history_offset > 0)
         self.button(HISTORY_DOWN, "Down", self.history_offset + HISTORY_ROWS < total)
 

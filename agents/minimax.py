@@ -1,4 +1,4 @@
-from agents.base import Agent
+from agents.base import Agent, MoveDecision
 from game.rules import apply_move, get_legal_moves, is_terminal
 from game.state import GameState, Move, WIN_LENGTH
 
@@ -14,11 +14,15 @@ class MiniMaxAgent(Agent):
         self.depth = depth
 
     def choose_move(self, state: GameState) -> Move:
+        return self.choose_move_with_stats(state).move
+
+    def choose_move_with_stats(self, state: GameState) -> MoveDecision:
         moves = self._candidate_moves(state)
         if not moves:
             raise ValueError("No legal moves available.")
 
         maximizing_mark = state.current_mark
+        nodes_traversed = [1]
         best_move = moves[0]
         best_score = float("-inf")
         alpha = float("-inf")
@@ -27,14 +31,15 @@ class MiniMaxAgent(Agent):
         for move in moves:
             next_state = apply_move(state, move)
             score = self._search(
-                next_state, self.depth - 1, alpha, beta, maximizing_mark
+                next_state, self.depth - 1, alpha, beta, maximizing_mark,
+                nodes_traversed,
             )
             if score > best_score:
                 best_score = score
                 best_move = move
             alpha = max(alpha, best_score)
 
-        return best_move
+        return MoveDecision(best_move, self.depth, nodes_traversed[0])
 
     def _search(
         self,
@@ -43,7 +48,9 @@ class MiniMaxAgent(Agent):
         alpha: float,
         beta: float,
         maximizing_mark: int,
+        nodes_traversed: list[int],
     ) -> int | float:
+        nodes_traversed[0] += 1
         if is_terminal(state):
             if state.winner == 0:
                 return 0
@@ -62,7 +69,8 @@ class MiniMaxAgent(Agent):
             best_score = float("-inf")
             for move in moves:
                 score = self._search(
-                    apply_move(state, move), depth - 1, alpha, beta, maximizing_mark
+                    apply_move(state, move), depth - 1, alpha, beta, maximizing_mark,
+                    nodes_traversed,
                 )
                 best_score = max(best_score, score)
                 alpha = max(alpha, best_score)
@@ -73,7 +81,8 @@ class MiniMaxAgent(Agent):
         best_score = float("inf")
         for move in moves:
             score = self._search(
-                apply_move(state, move), depth - 1, alpha, beta, maximizing_mark
+                apply_move(state, move), depth - 1, alpha, beta, maximizing_mark,
+                nodes_traversed,
             )
             best_score = min(best_score, score)
             beta = min(beta, best_score)
@@ -151,16 +160,3 @@ class MiniMaxAgent(Agent):
                     score += line_score if maximizing_count else -line_score
 
         return score
-
-# In the current flow, PygameUI.update_ai() calls RandomAgent.choose_move(), 
-# measures the time, 
-# then passes the move to GameController.play_move(). 
-# RandomAgent picks from legal moves; 
-# the game rules validate the move 
-# and create the next state.
-
-# To plug in MiniMax later, 
-# import and instantiate it in the UI, 
-# select the agent using ai_choices[current_player] in update_ai(), 
-# and update can_start() to allow implemented agent types. 
-# The UI currently hardcodes RandomAgent and prevents starting with non-Random choices.
