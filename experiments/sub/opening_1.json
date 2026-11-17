@@ -1,0 +1,51 @@
+{
+  "id": "opening_1",
+  "source": "https://live.gomocup.org/openings/",
+  "source_label": "Opening #1 (15x15)",
+  "board_size": 15,
+  "coordinate_mapping": "row = y + 7; col = x + 7; black/X first",
+  "source_coordinates": [
+    [
+      -5,
+      5
+    ],
+    [
+      -4,
+      4
+    ],
+    [
+      -3,
+      6
+    ],
+    [
+      -4,
+      5
+    ],
+    [
+      -2,
+      3
+    ]
+  ],
+  "moves": [
+    [
+      12,
+      2
+    ],
+    [
+      11,
+      3
+    ],
+    [
+      13,
+      4
+    ],
+    [
+      12,
+      3
+    ],
+    [
+      10,
+      5
+    ]
+  ]
+}

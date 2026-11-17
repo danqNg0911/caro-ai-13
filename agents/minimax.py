@@ -8,10 +8,12 @@ DIRECTIONS = ((0, 1), (1, 0), (1, 1), (1, -1))
 
 
 class MiniMaxAgent(Agent):
-    def __init__(self, depth: int = 2) -> None:
+    def __init__(self, depth: int = 2, use_alpha_beta: bool = True) -> None:
         if type(depth) is not int or depth < 1:
             raise ValueError("Search depth must be a positive integer.")
         self.depth = depth
+        self.use_alpha_beta = use_alpha_beta
+        self.last_score: int | float | None = None
 
     def choose_move(self, state: GameState) -> Move:
         return self.choose_move_with_stats(state).move
@@ -39,6 +41,7 @@ class MiniMaxAgent(Agent):
                 best_move = move
             alpha = max(alpha, best_score)
 
+        self.last_score = best_score
         return MoveDecision(best_move, self.depth, nodes_traversed[0])
 
     def _search(
@@ -74,7 +77,7 @@ class MiniMaxAgent(Agent):
                 )
                 best_score = max(best_score, score)
                 alpha = max(alpha, best_score)
-                if alpha >= beta:
+                if self.use_alpha_beta and alpha >= beta:
                     break
             return best_score
 
@@ -86,7 +89,7 @@ class MiniMaxAgent(Agent):
             )
             best_score = min(best_score, score)
             beta = min(beta, best_score)
-            if alpha >= beta:
+            if self.use_alpha_beta and alpha >= beta:
                 break
         return best_score
 
