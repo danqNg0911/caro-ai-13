@@ -4,6 +4,7 @@ from time import perf_counter
 import pygame
 
 from agents.base import AGENT_TYPES, GAME_MODES
+from agents.mcts_agent import MCTSAgent
 from agents.minimax import MiniMaxAgent
 from agents.random_agent import RandomAgent
 from game.controller import GameController
@@ -48,9 +49,12 @@ class PygameUI:
         self.mode = 0
         self.player1_mark = 1
         self.ai_choices = {1: "Random", 2: "Random"}
-        # self.random_agent = RandomAgent()
-        self.ai_agents = {
+        self.agents = {
             "Random": RandomAgent(),
+            "MCTS + UCT": MCTSAgent(
+                iterations=100,
+                exploration_constant=1.4,
+            ),
             "MiniMax + Alpha-Beta": MiniMaxAgent(),
         }
         self.last_ai_ms: float | None = None
@@ -62,6 +66,7 @@ class PygameUI:
         return self.mode == 2 or (self.mode == 1 and player == 2)
 
     def can_start(self) -> bool:
+        return all(self.ai_choices[p] in self.agents for p in (1, 2) if self.is_ai(p))
         # return all(self.ai_choices[p] == "Random" for p in (1, 2) if self.is_ai(p))
         return all(self.ai_choices[p] in self.ai_agents for p in (1, 2) if self.is_ai(p))
 
@@ -166,6 +171,9 @@ class PygameUI:
                 or pygame.time.get_ticks() < self.next_ai_tick):
             return
         start = perf_counter()
+        agent_name = self.ai_choices[self.current_player_id()]
+        agent = self.agents[agent_name]
+        move = agent.choose_move(state)
         agent_name = self.ai_choices[self.current_player_id()]
         agent = self.ai_agents[agent_name]
         decision = agent.choose_move_with_stats(state)
