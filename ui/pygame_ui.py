@@ -52,7 +52,7 @@ class PygameUI:
         self.agents = {
             "Random": RandomAgent(),
             "MCTS + UCT": MCTSAgent(
-                iterations=100,
+                iterations=500,
                 exploration_constant=1.4,
             ),
             "MiniMax + Alpha-Beta": MiniMaxAgent(),
@@ -67,8 +67,6 @@ class PygameUI:
 
     def can_start(self) -> bool:
         return all(self.ai_choices[p] in self.agents for p in (1, 2) if self.is_ai(p))
-        # return all(self.ai_choices[p] == "Random" for p in (1, 2) if self.is_ai(p))
-        return all(self.ai_choices[p] in self.ai_agents for p in (1, 2) if self.is_ai(p))
 
     def current_player_id(self) -> int:
         return self.controller.state.current_player
@@ -151,7 +149,7 @@ class PygameUI:
             for p, rect in enumerate(AI_BUTTONS, start=1):
                 if self.is_ai(p) and rect.collidepoint(pos):
                     # choices = AGENT_TYPES[1:]
-                    choices = tuple(name for name in AGENT_TYPES[1:] if name in self.ai_agents)
+                    choices = tuple(name for name in AGENT_TYPES[1:] if name in self.agents)
                     index = choices.index(self.ai_choices[p])
                     self.ai_choices[p] = choices[(index + 1) % len(choices)]
             return
@@ -173,9 +171,6 @@ class PygameUI:
         start = perf_counter()
         agent_name = self.ai_choices[self.current_player_id()]
         agent = self.agents[agent_name]
-        move = agent.choose_move(state)
-        agent_name = self.ai_choices[self.current_player_id()]
-        agent = self.ai_agents[agent_name]
         decision = agent.choose_move_with_stats(state)
         self.last_ai_ms = (perf_counter() - start) * 1000
         if self.controller.play_move(
