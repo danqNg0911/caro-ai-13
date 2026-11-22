@@ -2,10 +2,13 @@ import csv
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import platform
 import random
 import re
 import sys
 from time import perf_counter
+
+import psutil
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -23,6 +26,24 @@ def create_agent(config):
     return classes[config["kind"]](**params)
 
 
+def machine_info():
+    cpu = platform.processor() or "unknown"
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+        ) as key:
+            cpu = winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+    return {
+        "cpu": cpu,
+        "cpu_threads": psutil.cpu_count(logical=True),
+        "ram_gb": round(psutil.virtual_memory().total / 1024**3, 2),  
+        "os": platform.platform(),
+        "python_version": platform.python_version(),
+    }
+
+
 def run_experiment(board, pair, seed, name, ai1, ai2):
     create_initial_state(board)
     if type(pair) is not int or pair < 1 or type(seed) is not int:
@@ -37,6 +58,7 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
     configs = [dict(defaults[c["kind"]], **c) for c in (ai1, ai2)]
     for config in configs:
         create_agent(config) 
+    machine = machine_info()
 
     folder = ROOT / "experiments" / "csv" / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -56,7 +78,8 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
     try:
         with handle:
             writer = csv.writer(handle)
-            writer.writerow(["id", "ai1_config", "ai2_config", "winner", "ai1_mean_time_ms", "ai2_mean_time_ms"])
+            writer.writerow(["id", "ai1_config", "ai2_config", "winner",
+                             "ai1_mean_time_ms", "ai2_mean_time_ms", *machine.keys()])
             for game in range(pair * 2):
                 random.seed(seed + game // 2)
                 agents = [create_agent(c) for c in configs]
@@ -76,7 +99,7 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
                 # Trung bình ms/nước theo danh tính AI, giữ đúng khi đổi X/O.
                 averages = [elapsed[i] / moves[i] if moves[i] else 0.0 for i in (0, 1)]
                 writer.writerow([game + 1, json.dumps(configs[0]), json.dumps(configs[1]),
-                                 winner, *averages])
+                                 winner, *averages, *machine.values()])
                 handle.flush()
                 print(f"Ván {game + 1}/{pair * 2}: {winner}", flush=True)
     finally:

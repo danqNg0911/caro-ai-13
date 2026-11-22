@@ -1,0 +1,3 @@
+﻿id,ai1_config,ai2_config,winner,ai1_mean_time_ms,ai2_mean_time_ms,cpu,cpu_threads,ram_gb,os,python_version
+1,"{""iterations"": 300, ""exploration_constant"": 1.4, ""candidate_radius"": 1, ""kind"": ""mcts""}","{""depth"": 2, ""use_alpha_beta"": true, ""kind"": ""minimax""}",draw,1436.5293463527385,84.667342499597,12th Gen Intel(R) Core(TM) i5-1235U,12,15.71,Windows-11-10.0.26200-SP0,3.13.5
+2,"{""iterations"": 300, ""exploration_constant"": 1.4, ""candidate_radius"": 1, ""kind"": ""mcts""}","{""depth"": 2, ""use_alpha_beta"": true, ""kind"": ""minimax""}",draw,1794.973605000996,108.44541219256182,12th Gen Intel(R) Core(TM) i5-1235U,12,15.71,Windows-11-10.0.26200-SP0,3.13.5
