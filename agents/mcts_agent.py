@@ -126,7 +126,7 @@ class MCTSNode:
         state: GameState,
         parent: MCTSNode | None = None,
         move: Move | None = None,
-        candidate_radius: int = 2,
+        candidate_radius: int = 1,
         candidate_moves: list[Move] | None = None,
     ) -> None:
         self.state = state
@@ -154,7 +154,7 @@ class MCTSAgent(Agent):
         self,
         iterations: int = 10000,
         exploration_constant: float = 1.4,
-        candidate_radius: int = 2,
+        candidate_radius: int = 1,
     ) -> None:
         if type(iterations) is not int or iterations <= 0:
             raise ValueError("Iterations must be a positive integer.")
