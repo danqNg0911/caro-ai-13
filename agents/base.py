@@ -17,7 +17,17 @@ class AgentConfig:
     exploration_constant: float = 1.4
 
 
+@dataclass(frozen=True)
+class MoveDecision:
+    move: Move
+    depth: int | None = None
+    nodes_traversed: int | None = None
+
+
 class Agent(ABC):
     @abstractmethod
     def choose_move(self, state: GameState) -> Move:
         raise NotImplementedError
+
+    def choose_move_with_stats(self, state: GameState) -> MoveDecision:
+        return MoveDecision(self.choose_move(state))
