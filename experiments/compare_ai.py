@@ -51,7 +51,8 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name):
         raise ValueError("Tên gồm chữ, số, '-' hoặc '_', bắt đầu bằng chữ/số.")
     defaults = {
-        "mcts": dict(iterations=300, exploration_constant=1.4, candidate_radius=1),
+        "mcts": dict(iterations=300, exploration_constant=1.4, candidate_radius=1,
+                     rollout_policy="random"),  # Đổi thành "heuristic" để so rollout mới.
         "minimax": dict(depth=2, use_alpha_beta=True),
         "random": {},
     }

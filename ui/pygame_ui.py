@@ -52,8 +52,9 @@ class PygameUI:
         self.agents = {
             "Random": RandomAgent(),
             "MCTS + UCT": MCTSAgent(
-                iterations=500,
+                iterations=300,
                 exploration_constant=1.4,
+                rollout_policy="heuristic",
             ),
             "MiniMax + Alpha-Beta": MiniMaxAgent(),
         }

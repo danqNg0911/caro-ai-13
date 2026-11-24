@@ -137,7 +137,58 @@ class MCTSAgentTests(unittest.TestCase):
 
         self.assertEqual(_moves_creating_open_four(state, player=2), [])
 
+    def test_heuristic_rollout_wins_before_blocking_for_either_mark(self):
+        for mark in (1, -1):
+            state = self.play_moves(create_initial_state(player1_mark=mark),
+                [(0, 0), (8, 0), (0, 1), (8, 1),
+                 (0, 2), (8, 2), (0, 3), (8, 3)])
+            original = [row[:] for row in state.board]
+            agent = MCTSAgent(iterations=1, rollout_policy="heuristic")
+            self.assertEqual(agent._heuristic_rollout_move(state, get_legal_moves(state)), (0, 4))
+            self.assertEqual(state.board, original)
+
+    def test_heuristic_rollout_blocks_immediate_loss(self):
+        state = self.play_moves(create_initial_state(),
+            [(8, 0), (0, 0), (8, 2), (0, 1),
+             (7, 0), (0, 2), (7, 2), (0, 3)])
+        agent = MCTSAgent(iterations=1, rollout_policy="heuristic")
+        self.assertEqual(agent._heuristic_rollout_move(state, get_legal_moves(state)), (0, 4))
+
+    def test_heuristic_rollout_prefers_own_open_four_to_minor_threat(self):
+        state = self.play_moves(create_initial_state(),
+            [(4, 0), (4, 1), (0, 2), (4, 2),
+             (0, 3), (4, 3), (0, 4), (8, 8)])
+        agent = MCTSAgent(iterations=1, rollout_policy="heuristic")
+        self.assertIn(agent._heuristic_rollout_move(state, get_legal_moves(state)),
+                      ((0, 1), (0, 5)))
+
+    def test_heuristic_rollout_finishes_without_mutating_input(self):
+        state = create_initial_state()
+        original = [row[:] for row in state.board]
+        agent = MCTSAgent(iterations=1, rollout_policy="heuristic")
+        self.assertEqual(agent._heuristic_rollout_move(state, get_legal_moves(state)), (4, 4))
+        self.assertIn(agent._rollout(state), (0, 1, 2))
+        self.assertEqual(state.board, original)
+
+    def test_rollout_reuses_profiles_for_four_detection(self):
+        from agents.mcts_agent import _immediate_winning_moves, _line_profile_after_move
+        state = self.play_moves(create_initial_state(),
+            [(4, 2), (8, 0), (4, 3), (8, 2), (4, 4), (7, 0)])
+        legal = get_legal_moves(state)
+        profiles = {}
+        self.assertEqual(_immediate_winning_moves(state, 1, legal, profiles), [])
+        before = dict(profiles)
+        self.assertEqual(_moves_creating_open_four(state, 1, legal, profiles),
+                         _moves_creating_open_four(state, 1, legal))
+        self.assertEqual(profiles, before)
+        for move in legal:
+            for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+                self.assertEqual(profiles[(move, 1, dr, dc)],
+                                 _line_profile_after_move(state, move, 1, dr, dc))
+
     def test_invalid_parameters(self):
+        with self.assertRaises(ValueError):
+            MCTSAgent(rollout_policy="unknown")
         with self.assertRaises(ValueError):
             MCTSAgent(iterations=0)
 
