@@ -6,11 +6,14 @@ from game.rules import apply_move, get_legal_moves, is_terminal
 from game.state import WIN_LENGTH, GameState, Move
 
 
-def _is_winning_move(state: GameState, move: Move, player: int) -> bool:
+def _is_winning_move(state: GameState, move: Move, player: int, profile_cache=None) -> bool:
     """Check a hypothetical move without copying or mutating the board."""
     row, col = move
     if state.board[row][col] != 0:
         return False
+    if profile_cache is not None:
+        return any(_line_profile_after_move(state, move, player, dr, dc, profile_cache)[0]
+                   >= WIN_LENGTH for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)))
 
     mark = state.mark_for(player)
     size = len(state.board)
@@ -36,9 +39,10 @@ def _immediate_winning_moves(
     state: GameState,
     player: int,
     legal_moves: list[Move] | None = None,
+    profile_cache=None,
 ) -> list[Move]:
     moves = legal_moves if legal_moves is not None else get_legal_moves(state)
-    return [move for move in moves if _is_winning_move(state, move, player)]
+    return [move for move in moves if _is_winning_move(state, move, player, profile_cache)]
 
 
 def _line_profile_after_move(
@@ -47,8 +51,12 @@ def _line_profile_after_move(
     player: int,
     dr: int,
     dc: int,
+    profile_cache=None,
 ) -> tuple[int, int]:
     """Return contiguous length and open ends after a hypothetical move."""
+    key = (move, player, dr, dc)
+    if profile_cache is not None and key in profile_cache:
+        return profile_cache[key]
     row, col = move
     mark = state.mark_for(player)
     size = len(state.board)
@@ -65,13 +73,17 @@ def _line_profile_after_move(
         if 0 <= r < size and 0 <= c < size and state.board[r][c] == 0:
             open_ends += 1
 
-    return length, open_ends
+    result = (length, open_ends)
+    if profile_cache is not None:
+        profile_cache[key] = result
+    return result
 
 
 def _moves_creating_open_four(
     state: GameState,
     player: int,
     legal_moves: list[Move] | None = None,
+    profile_cache=None,
 ) -> list[Move]:
     """Find moves that turn a dangerous three into a four with an open end."""
     moves = legal_moves if legal_moves is not None else get_legal_moves(state)
@@ -79,7 +91,7 @@ def _moves_creating_open_four(
     for move in moves:
         for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
             length, open_ends = _line_profile_after_move(
-                state, move, player, dr, dc
+                state, move, player, dr, dc, profile_cache
             )
             if length == WIN_LENGTH - 1 and open_ends > 0:
                 forcing_moves.append(move)
@@ -87,12 +99,13 @@ def _moves_creating_open_four(
     return forcing_moves
 
 
-def get_candidate_moves(state: GameState, radius: int = 2) -> list[Move]:
-    """Return tactical and nearby moves used only for tree expansion."""
+def get_candidate_moves(state: GameState, radius: int = 2, *,
+                        legal_moves=None, tactical_moves=None) -> list[Move]:
+    """Return tactical and nearby moves for expansion or heuristic rollout."""
     if type(radius) is not int or radius < 1:
         raise ValueError("Candidate radius must be a positive integer.")
 
-    legal_moves = get_legal_moves(state)
+    legal_moves = get_legal_moves(state) if legal_moves is None else legal_moves
     if not legal_moves:
         return []
 
@@ -115,8 +128,10 @@ def get_candidate_moves(state: GameState, radius: int = 2) -> list[Move]:
                     candidates.add((candidate_row, candidate_col))
 
     # Never remove an immediate win or block even if the candidate policy changes.
-    candidates.update(_immediate_winning_moves(state, state.current_player, legal_moves))
-    candidates.update(_immediate_winning_moves(state, 3 - state.current_player, legal_moves))
+    if tactical_moves is None:
+        tactical_moves = (_immediate_winning_moves(state, state.current_player, legal_moves)
+                          + _immediate_winning_moves(state, 3 - state.current_player, legal_moves))
+    candidates.update(tactical_moves)
 
     return sorted(candidates) if candidates else legal_moves
 
@@ -155,6 +170,7 @@ class MCTSAgent(Agent):
         iterations: int = 10000,
         exploration_constant: float = 1.4,
         candidate_radius: int = 1,
+        rollout_policy: str = "random",
     ) -> None:
         if type(iterations) is not int or iterations <= 0:
             raise ValueError("Iterations must be a positive integer.")
@@ -162,9 +178,12 @@ class MCTSAgent(Agent):
             raise ValueError("Exploration constant must be greater than zero.")
         if type(candidate_radius) is not int or candidate_radius < 1:
             raise ValueError("Candidate radius must be a positive integer.")
+        if rollout_policy not in ("random", "heuristic"):
+            raise ValueError("Rollout policy must be 'random' or 'heuristic'.")
         self.iterations = iterations
         self.exploration_constant = exploration_constant
         self.candidate_radius = candidate_radius
+        self.rollout_policy = rollout_policy
     
     def _select_child(self, node: MCTSNode) -> MCTSNode:
         def uct_value(child: MCTSNode) -> float:
@@ -190,11 +209,37 @@ class MCTSAgent(Agent):
         node.children.append(child)
         return child
 
+    def _heuristic_rollout_move(self, state: GameState, legal_moves: list[Move]) -> Move:
+        player = state.current_player
+        opponent = 3 - player
+        # Thắng trước, chặn thua ngay sau; kiểm tra trên toàn bộ nước hợp lệ.
+        # Cache chỉ dùng cho bàn hiện tại, bỏ ngay khi chuyển sang nước tiếp theo.
+        # Kết quả quét chuỗi để tìm thắng được dùng lại khi tìm nước tạo bốn.
+        profiles = {}
+        wins = _immediate_winning_moves(state, player, legal_moves, profiles)
+        if wins:
+            return random.choice(wins)
+        blocks = _immediate_winning_moves(state, opponent, legal_moves, profiles)
+        if blocks:
+            return random.choice(blocks)
+
+        # wins/blocks đã kiểm tra và đều rỗng: không quét lại trong bộ lọc ứng viên.
+        candidates = get_candidate_moves(state, self.candidate_radius,
+                                         legal_moves=legal_moves, tactical_moves=wins + blocks)
+        own_fours = _moves_creating_open_four(state, player, candidates, profiles)
+        if own_fours:
+            return random.choice(own_fours)
+        enemy_fours = _moves_creating_open_four(state, opponent, candidates, profiles)
+        if enemy_fours:
+            return random.choice(enemy_fours)
+        return random.choice(candidates)
+
     def _rollout(self, state: GameState) -> int:
         rollout_state = state
         while not is_terminal(rollout_state):
             legal_moves = get_legal_moves(rollout_state)
-            move = random.choice(legal_moves)
+            move = (self._heuristic_rollout_move(rollout_state, legal_moves)
+                    if self.rollout_policy == "heuristic" else random.choice(legal_moves))
             rollout_state = apply_move(rollout_state, move)
         return rollout_state.winner
     
@@ -228,7 +273,7 @@ class MCTSAgent(Agent):
         if blocking_moves:
             return blocking_moves[0]
 
-        # Keep MCTS/UCT and random rollout, but restrict the root to moves that
+        # Keep MCTS/UCT and the selected rollout policy, but restrict the root to moves that
         # stop the opponent from turning a dangerous three into an open four.
         dangerous_three_blocks = _moves_creating_open_four(
             state, 3 - state.current_player, legal_moves

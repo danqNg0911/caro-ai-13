@@ -1,3 +1,0 @@
-﻿id,ai1_config,ai2_config,winner,ai1_mean_time_ms,ai2_mean_time_ms
-1,"{""iterations"": 300, ""exploration_constant"": 1.4, ""candidate_radius"": 1, ""kind"": ""mcts""}","{""depth"": 2, ""use_alpha_beta"": true, ""kind"": ""minimax""}",draw,1337.775685355953,73.00015251385048
-2,"{""iterations"": 300, ""exploration_constant"": 1.4, ""candidate_radius"": 1, ""kind"": ""mcts""}","{""depth"": 2, ""use_alpha_beta"": true, ""kind"": ""minimax""}",draw,1221.5864400059218,86.14595366710024
