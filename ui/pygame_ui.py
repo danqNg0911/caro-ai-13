@@ -1,3 +1,4 @@
+import math
 import os
 from time import perf_counter
 
@@ -22,7 +23,24 @@ BOARD_RECT = pygame.Rect(62, 132, 540, 540)
 SIZE_SELECT = pygame.Rect(740, 155, 274, 32)
 MODE_BUTTONS = [pygame.Rect(660, 220, 140, 34), pygame.Rect(808, 220, 120, 34), pygame.Rect(936, 220, 78, 34)]
 MARK_BUTTONS = [pygame.Rect(820 + i * 100, 270, 94, 32) for i in range(2)]
-AI_BUTTONS = [pygame.Rect(660, 375 + i * 52, 354, 34) for i in range(2)]
+AI_BUTTONS = [pygame.Rect(660, 375 + i * 52, 262, 34) for i in range(2)]
+PARAM_BUTTONS = [pygame.Rect(930, 375 + i * 52, 84, 34) for i in range(2)]
+PARAM_POPUP = pygame.Rect(285, 125, 530, 440)
+PARAM_SAVE = pygame.Rect(665, 515, 125, 32)
+PARAM_CANCEL = pygame.Rect(525, 515, 125, 32)
+# key, label, type, minimum, maximum. Các giới hạn này chỉ áp dụng cho giao diện.
+PARAM_FIELDS = {
+    "MiniMax + Alpha-Beta": [
+        ("depth", "Depth (1-3)", int, 1, 3),
+        ("use_alpha_beta", "Alpha-Beta", bool, None, None),
+    ],
+    "MCTS + UCT": [
+        ("iterations", "Iterations (1-700)", int, 1, 700),
+        ("exploration_constant", "Exploration c (>0)", float, 0, None),
+        ("candidate_radius", "Radius (1-15)", int, 1, 15),
+        ("rollout_policy", "Rollout", str, None, None),
+    ],
+}
 START_GAME = pygame.Rect(660, 559, 354, 46)
 NEW_GAME = pygame.Rect(660, 615, 354, 42)
 HISTORY_BUTTON = pygame.Rect(934, 531, 80, 25)
@@ -49,15 +67,18 @@ class PygameUI:
         self.mode = 0
         self.player1_mark = 1
         self.ai_choices = {1: "Random", 2: "Random"}
-        self.agents = {
-            "Random": RandomAgent(),
-            "MCTS + UCT": MCTSAgent(
-                iterations=300,
-                exploration_constant=1.4,
-                rollout_policy="heuristic",
-            ),
-            "MiniMax + Alpha-Beta": MiniMaxAgent(),
-        }
+        # Mỗi người chơi có tham số riêng, kể cả khi cùng dùng một thuật toán.
+        self.agent_settings = {p: {
+            "MiniMax + Alpha-Beta": dict(depth=2, use_alpha_beta=True),
+            "MCTS + UCT": dict(iterations=300, exploration_constant=1.4,
+                               candidate_radius=1, rollout_policy="heuristic"),
+        } for p in (1, 2)}
+        self.agents = {}
+        self.param_player = None
+        self.param_draft = {}
+        self.param_focus = None
+        self.param_select_all = False
+        self.param_error = ""
         self.last_ai_ms: float | None = None
         self.next_ai_tick = 0
         self.show_history = False
@@ -67,7 +88,92 @@ class PygameUI:
         return self.mode == 2 or (self.mode == 1 and player == 2)
 
     def can_start(self) -> bool:
-        return all(self.ai_choices[p] in self.agents for p in (1, 2) if self.is_ai(p))
+        return all(self.ai_choices[p] in AGENT_TYPES[1:] for p in (1, 2) if self.is_ai(p))
+
+    def open_parameters(self, player: int) -> None:
+        algorithm = self.ai_choices[player]
+        if self.phase != "SETUP" or not self.is_ai(player) or algorithm not in PARAM_FIELDS:
+            return
+        self.param_player = player
+        self.param_draft = {key: str(value) if type(value) in (int, float) else value
+                            for key, value in self.agent_settings[player][algorithm].items()}
+        self.param_focus = None
+        self.param_error = ""
+
+    def save_parameters(self) -> bool:
+        algorithm = self.ai_choices[self.param_player]
+        settings = {}
+        for key, label, kind, minimum, maximum in PARAM_FIELDS[algorithm]:
+            value = self.param_draft[key]
+            if kind in (int, float):
+                try:
+                    value = kind(value)
+                    valid = math.isfinite(value) and value >= minimum
+                    if kind is float:
+                        valid = valid and value > 0
+                    if maximum is not None:
+                        valid = valid and value <= maximum
+                    if not valid:
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    self.param_error = f"Invalid value: {label}"
+                    self.param_focus = key
+                    self.param_select_all = True
+                    return False
+            settings[key] = value
+        self.agent_settings[self.param_player][algorithm] = settings
+        self.param_player = None
+        return True
+
+    def handle_parameter_event(self, event: pygame.event.Event) -> None:
+        fields = PARAM_FIELDS[self.ai_choices[self.param_player]]
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                self.param_player = None
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.save_parameters()
+            elif event.key == pygame.K_TAB:
+                numeric = [key for key, _, kind, _, _ in fields if kind in (int, float)]
+                step = -1 if event.mod & pygame.KMOD_SHIFT else 1
+                index = numeric.index(self.param_focus) if self.param_focus in numeric else (-1 if step == 1 else 0)
+                self.param_focus = numeric[(index + step) % len(numeric)]
+                self.param_select_all = True
+            elif self.param_focus is not None:
+                if event.key == pygame.K_a and event.mod & pygame.KMOD_CTRL:
+                    self.param_select_all = True
+                elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                    value = self.param_draft[self.param_focus]
+                    self.param_draft[self.param_focus] = "" if self.param_select_all else value[:-1]
+                    self.param_select_all = False
+                    self.param_error = ""
+        elif event.type == pygame.TEXTINPUT and self.param_focus is not None:
+            text = event.text.replace(",", ".")
+            if text and all(char in "0123456789.-" for char in text):
+                value = "" if self.param_select_all else self.param_draft[self.param_focus]
+                self.param_draft[self.param_focus] = (value + text)[:12]
+                self.param_select_all = False
+                self.param_error = ""
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if PARAM_CANCEL.collidepoint(event.pos):
+                self.param_player = None
+                return
+            if PARAM_SAVE.collidepoint(event.pos):
+                self.save_parameters()
+                return
+            self.param_focus = None
+            for index, (key, _, kind, _, _) in enumerate(fields):
+                rect = pygame.Rect(580, 220 + index * 55, 210, 36)
+                if rect.collidepoint(event.pos):
+                    if kind is bool:
+                        self.param_draft[key] = not self.param_draft[key]
+                    elif kind is str:
+                        self.param_draft[key] = ("random" if self.param_draft[key] == "heuristic"
+                                                 else "heuristic")
+                    else:
+                        self.param_focus = key
+                        self.param_select_all = True
+                    self.param_error = ""
+                    break
 
     def current_player_id(self) -> int:
         return self.controller.state.current_player
@@ -91,6 +197,11 @@ class PygameUI:
     def start_game(self) -> None:
         if self.phase != "SETUP" or not self.can_start():
             return
+        factories = {"Random": RandomAgent, "MiniMax + Alpha-Beta": MiniMaxAgent,
+                     "MCTS + UCT": MCTSAgent}
+        self.agents = {p: factories[self.ai_choices[p]](
+            **self.agent_settings[p].get(self.ai_choices[p], {}))
+            for p in (1, 2) if self.is_ai(p)}
         self.controller.new_game(self.size, self.player1_mark)
         self.controller.save_log()
         self.phase = "PLAYING"
@@ -98,6 +209,9 @@ class PygameUI:
         self.next_ai_tick = pygame.time.get_ticks() + 300
 
     def handle_event(self, event: pygame.event.Event) -> None:
+        if self.param_player is not None:
+            self.handle_parameter_event(event)
+            return
         if self.show_history:
             max_offset = max(0, self.controller.state.move_count - HISTORY_ROWS)
             if event.type == pygame.MOUSEWHEEL:
@@ -149,10 +263,11 @@ class PygameUI:
                     self.player1_mark = 1 if i == 0 else -1
             for p, rect in enumerate(AI_BUTTONS, start=1):
                 if self.is_ai(p) and rect.collidepoint(pos):
-                    # choices = AGENT_TYPES[1:]
-                    choices = tuple(name for name in AGENT_TYPES[1:] if name in self.agents)
+                    choices = AGENT_TYPES[1:]
                     index = choices.index(self.ai_choices[p])
                     self.ai_choices[p] = choices[(index + 1) % len(choices)]
+                if PARAM_BUTTONS[p - 1].collidepoint(pos):
+                    self.open_parameters(p)
             return
         if BOARD_RECT.collidepoint(pos) and not self.is_ai(self.current_player_id()):
             x, y = pos
@@ -171,7 +286,7 @@ class PygameUI:
             return
         start = perf_counter()
         agent_name = self.ai_choices[self.current_player_id()]
-        agent = self.agents[agent_name]
+        agent = self.agents[self.current_player_id()]
         decision = agent.choose_move_with_stats(state)
         self.last_ai_ms = (perf_counter() - start) * 1000
         if self.controller.play_move(
@@ -255,8 +370,10 @@ class PygameUI:
                     mark = self.player1_mark if p == 1 else -self.player1_mark
                     label = f"Player {p} ({'X' if mark == 1 else 'O'}): {self.ai_choices[p]}"
                     self.button(rect, label, setup)
+                    self.button(PARAM_BUTTONS[p - 1], "Params", setup and
+                                self.ai_choices[p] in PARAM_FIELDS)
             pygame.draw.rect(self.screen, (241, 242, 244), (660, 465, 354, 30), border_radius=6)
-            label = "Parameters: reserved" if self.can_start() else "Selected algorithm is not implemented"
+            label = "Params: edit before Start Game"
             self.text(label, (670, 473), MUTED, self.small)
         state = self.controller.state
         color = RED if state.current_mark == 1 else BLUE
@@ -271,6 +388,40 @@ class PygameUI:
         self.button(NEW_GAME, "New Game", True)
         if self.show_history:
             self.draw_history()
+        if self.param_player is not None:
+            self.draw_parameters()
+
+    def draw_parameters(self) -> None:
+        overlay = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 130))
+        self.screen.blit(overlay, (0, 0))
+        pygame.draw.rect(self.screen, (255, 255, 255), PARAM_POPUP, border_radius=14)
+        algorithm = self.ai_choices[self.param_player]
+        self.text(f"Player {self.param_player} - {algorithm}", (310, 148), font=self.bold)
+        self.text("Click a number to type. Click a switch to toggle.", (310, 182), MUTED, self.small)
+        for index, (key, label, kind, _, _) in enumerate(PARAM_FIELDS[algorithm]):
+            y = 220 + index * 55
+            rect = pygame.Rect(580, y, 210, 36)
+            self.text(label, (310, y + 10))
+            value = self.param_draft[key]
+            if kind is bool:
+                self.button(rect, "ON" if value else "OFF", selected=value)
+            elif kind is str:
+                self.button(rect, "Heuristic" if value == "heuristic" else "Random",
+                            selected=value == "heuristic")
+            else:
+                active = self.param_focus == key
+                pygame.draw.rect(self.screen, (232, 236, 242), rect, border_radius=6)
+                pygame.draw.rect(self.screen, BLUE if active else GRID, rect, 2, border_radius=6)
+                if active and self.param_select_all and value:
+                    pygame.draw.rect(self.screen, (190, 212, 243),
+                                     (rect.x + 8, rect.y + 7, self.font.size(value)[0], 23))
+                self.text(value + ("|" if active and not self.param_select_all else ""),
+                          (rect.x + 8, rect.y + 9))
+        self.text(self.param_error, (310, 460), RED, self.small)
+        self.text("Enter: save   Esc: cancel   Tab: next field", (310, 487), MUTED, self.small)
+        self.button(PARAM_CANCEL, "Cancel")
+        self.button(PARAM_SAVE, "Save", selected=True)
 
     def draw_history(self) -> None:
         overlay = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
