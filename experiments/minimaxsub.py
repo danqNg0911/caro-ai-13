@@ -23,7 +23,7 @@ def main():
 
     from datetime import timezone, timedelta
     day = datetime.now(timezone(timedelta(hours=7))).strftime('%Y%m%d')
-    folder = ROOT / 'experiments' / 'csv'
+    folder = ROOT / 'experiments' / 'csv' / 'minimax-sub'
     folder.mkdir(parents=True, exist_ok=True)
     prefix = f'minimax_sub_{day}_'
     turns = [int(path.stem[len(prefix):]) for path in folder.glob(f'{prefix}*.csv')
