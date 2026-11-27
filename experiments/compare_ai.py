@@ -80,9 +80,11 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
         with handle:
             writer = csv.writer(handle)
             writer.writerow(["id", "ai1_config", "ai2_config", "winner",
-                             "ai1_mean_time_ms", "ai2_mean_time_ms", *machine.keys()])
+                             "ai1_mean_time_ms", "ai2_mean_time_ms", *machine.keys(),
+                             "boardsize", "seed"])
             for game in range(pair * 2):
-                random.seed(seed + game // 2)
+                game_seed = seed + game // 2
+                random.seed(game_seed)
                 agents = [create_agent(c) for c in configs]
                 player_to_ai = [0, 1] if game % 2 == 0 else [1, 0]
                 state = create_initial_state(board)
@@ -100,7 +102,7 @@ def run_experiment(board, pair, seed, name, ai1, ai2):
                 # Trung bình ms/nước theo danh tính AI, giữ đúng khi đổi X/O.
                 averages = [elapsed[i] / moves[i] if moves[i] else 0.0 for i in (0, 1)]
                 writer.writerow([game + 1, json.dumps(configs[0]), json.dumps(configs[1]),
-                                 winner, *averages, *machine.values()])
+                                 winner, *averages, *machine.values(), board, game_seed])
                 handle.flush()
                 print(f"Ván {game + 1}/{pair * 2}: {winner}", flush=True)
     finally:
