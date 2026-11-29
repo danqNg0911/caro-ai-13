@@ -61,7 +61,7 @@ không có giới hạn thời gian. Mỗi ván chơi đến khi thắng hoặc 
 
 ## 4. Tái lập và xem kết quả
 
-Chạy riêng từng cấu hình trong bảng dưới, lần lượt với `board = 9, 12, 15`,
+Chạy riêng từng cấu hình trong bảng dưới, lần lượt với `board = 9` và `board = 15`,
 giữ `pair = 10`, `seed = 42`. Cặp thứ i dùng seed `42 + i` (i bắt đầu từ 0);
 hai ván trong cặp đổi X/O, AI1/AI2 giữ nguyên danh tính.
 
@@ -69,33 +69,55 @@ hai ván trong cặp đổi X/O, AI1/AI2 giữ nguyên danh tính.
 |---|---|---|
 | A | Random–Minimax; Random–MCTS; Minimax–MCTS | `experiment-a1`, `experiment-a2`, `experiment-a3` |
 | B | MCTS c = 0.5, 1.0, 1.4, 2.0; iterations = 300, radius = 1 | `experiment-b1` đến `experiment-b4` |
-| C | MCTS iterations = 100, 300, 500; c = 1.4, radius = 2 | `experiment-c-100`, `experiment-c-300`, `experiment-c-500` |
+| C | MCTS iterations = 100, 300, 500, 700; c = 1.4, radius = 2 | `experiment-c1` đến `experiment-c4` |
 
 Minimax trong các nhóm dùng depth = 2, bật alpha-beta. MCTS nhóm A dùng
 c = 1.4, iterations = 300, radius = 1. Bản cơ sở dùng rollout `random`.
-Để thử bản mở rộng, đổi sang `heuristic` và thêm hậu tố `-heuristic` vào tên thư mục.
 
 CSV được lưu tại `experiments/csv/<name>/YYYYMMDD_<lần chạy>.csv`.
 Mỗi dòng là một ván, gồm cấu hình hai AI, người thắng (`AI1`, `AI2`, `draw`),
-thời gian trung bình mỗi nước và cấu hình máy. Các CSV kết quả đã có trong `experiments/csv/`.
+thời gian trung bình mỗi nước, cấu hình máy, `boardsize` và `seed` thực tế.
+Các CSV kết quả đã có trong `experiments/csv/`.
 
 Chạy ba cell báo cáo **A → B → C** cuối notebook để xem bảng và biểu đồ từ CSV,
 không cần chạy lại cell thực nghiệm. Chỉ nhận file đủ 20 ván.
 Thời gian báo cáo là trung bình các mức ms/nước từng ván.
-CSV cũ không ghi kích thước bàn nên báo cáo gộp theo thư mục;
-thời gian thực tế còn phụ thuộc máy và tải hệ thống.
+Bảng và biểu đồ tách riêng bàn 9×9 và 15×15 theo cột `boardsize`.
+Thời gian thực tế còn phụ thuộc máy và tải hệ thống.
 
-Thực nghiệm phụ so Minimax có/không alpha-beta:
+## 5. Thực nghiệm phụ
+
+### 5.1. Rollout heuristic
+
+So sánh MCTS rollout ngẫu nhiên với rollout ưu tiên thắng, chặn thắng,
+tạo/chặn bốn quân rồi chọn ngẫu nhiên gần quân. Giữ iterations = 300,
+c = 1.4, radius = 1; đối thủ là Minimax + Alpha-Beta depth = 2.
+
+Để tái lập, dùng cấu hình ví dụ ở mục 3 trong `experiments/compare_ai.ipynb`, sửa:
+
+```python
+board = 9
+pair = 10
+seed = 42
+name = "experiment-heuristic"
+ai1.update(exploration_constant=1.4, rollout_policy="heuristic")
+```
+
+Chạy cell thực nghiệm để tạo CSV trong `experiments/csv/experiment-heuristic/`.
+Mở `experiments/compare_heuristic.ipynb` để xem bảng và biểu đồ bàn 9×9,
+so với bản ngẫu nhiên đã có trong `experiment-a3` (MCTS là AI2).
+Kết quả heuristic bàn 15×15 dừng ở 17 ván, không dùng trong báo cáo này.
+
+### 5.2. Minimax có và không Alpha-Beta
+
+So hai phiên bản trên cùng opening và độ sâu, đo số node đã duyệt và thời gian.
+Nước đi và điểm đánh giá phải giống nhau. Mỗi cấu hình được lặp để lấy trung bình.
+Tái lập bằng lệnh:
 
 ```powershell
 .venv\Scripts\python experiments/minimaxsub.py --depths 2 3 --repeats 5
 ```
 
-Dữ liệu đầu vào nằm trong `experiments/sub/`; kết quả là
-`experiments/csv/minimax_sub_YYYYMMDD_<lần chạy>.csv`.
-
-## 5. Kiểm tra code
-
-```powershell
-.venv\Scripts\python -m unittest discover -s tests -v
-```
+Dữ liệu đầu vào: `experiments/sub/opening_*.json`.
+Kết quả: `experiments/csv/minimax-sub/minimax_sub_YYYYMMDD_<lần chạy>.csv`.
+Mở `experiments/minimaxsub.ipynb`, chọn CSV cần xem và chạy cell thống kê.
